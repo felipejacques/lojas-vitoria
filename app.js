@@ -12,8 +12,11 @@ var base = ler('base', null);       // último estado recebido do servidor
 var bd = null;                      // base + lançamentos que ainda estão na fila
 var situacao = 'ok', enviando = false, venda = null, setor = 'TODOS', nota = { nota: '', fornecedor: '' }, redesenhar = null;
 
+var dividas = null;                 // parcelas separadas por cliente, refeitas quando algo muda
+
 function fila() { return ler('fila', []); }
 function recalcular() {
+  dividas = null;
   if (!base) { bd = null; return; }
   bd = R.Memoria(base);
   fila().forEach(function (op) {
@@ -70,41 +73,47 @@ function sincronizar() {
   return lote().then(function () {
     situacao = 'ok';
     if (base && base.Conferir.length > antes) aviso('Um lançamento precisa ser conferido. Veja na tela inicial.');
-  }, function (e) { if (!trataAcesso(e)) situacao = e.codigo === 'REDE' ? 'rede' : 'erro'; })
-    .then(function () { enviando = false; pintar(); if (redesenhar && !$('caixa').open) redesenhar(); });
+  }, function (e) {
+    if (trataAcesso(e)) return;
+    situacao = e.codigo === 'REDE' ? 'rede' : 'erro';
+    if (e.codigo === 'OCUPADO') setTimeout(sincronizar, 10000);
+  })
+    .then(function () { enviando = false; pintar(); atualizarTela(); });
 }
 
 /** Grava no aparelho na hora e manda para o servidor quando der. */
 function fazer(acao, dados, depois) {
   var op = { id: novoId(), acao: acao, dados: dados, dia: hoje(), email: sessao.email };
   try {
-    R.aplicar(bd, acao, dados, contexto(op));
+    R.aplicar(bd, acao, dados, contexto(op)); dividas = null;
     guardar('fila', fila().concat(op));
   } catch (e) {
     recalcular();
     return avisoErro(e.regra ? e.message : 'Este aparelho está sem espaço. O lançamento NÃO foi salvo.');
   }
-  depois();
+  concluir(depois);
   if (enviando) espera = true; else sincronizar();
 }
 var espera = false;
 setInterval(function () { if (espera && !enviando) { espera = false; sincronizar(); } }, 1000);
 
 /** Ações que precisam de internet (usuários, histórico, conferir). */
-function direto(acao, corpo, depois) {
-  ocupado('Aguarde…');
+function direto(acao, corpo, depois, quieto) {
+  if (!quieto) ocupado('Aguarde…');
   corpo.acao = acao; corpo.token = sessao.token;
   postar(corpo).then(function (r) {
-    ocupado(); if (r.estado) receberEstado(r.estado); depois(r); pintar();
+    if (!quieto) ocupado();
+    if (!sessao) return;
+    if (r.estado) receberEstado(r.estado); concluir(function () { depois(r); }); pintar();
   }).catch(function (e) {
-    ocupado();
+    if (quieto) quieto(e); else ocupado();
     if (!trataAcesso(e)) avisoErro(e.codigo === 'REDE' ? 'Precisa de internet para fazer isso.' : e.message);
   });
 }
 
 /* ================= ajudantes de tela ================= */
 document.body.insertAdjacentHTML('afterbegin',
-  '<header><div class="topo"><img src="' + (window.CONFIG.PASTA || '') + 'logo.svg" alt="Lojas Vitória"><div class="acoes" id="acoes" hidden><button id="btInicio" data-f="ir" data-a="[&quot;inicio&quot;]">Início</button><button data-f="ir" data-a="[&quot;menu&quot;]">Menu</button></div></div><div id="situacao" role="status"></div></header>' +
+  '<header><div class="topo"><button id="btVoltar" data-f="voltar" hidden><span aria-hidden="true">‹</span> Voltar</button><img src="' + (window.CONFIG.PASTA || '') + 'logo.svg" alt="Lojas Vitória"><div class="acoes" id="acoes" hidden><button id="btInicio" data-f="ir" data-a="[&quot;inicio&quot;]">Início</button><button data-f="ir" data-a="[&quot;menu&quot;]">Menu</button></div></div><div id="situacao" role="status"></div></header>' +
   '<main id="tela"></main><div id="aviso" role="status" hidden></div><div id="espera" hidden></div><dialog id="caixa"></dialog>');
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -155,6 +164,8 @@ function aviso(t) { $('aviso').textContent = t; $('aviso').hidden = false; clear
 function caixa(html) { var c = $('caixa'); c.innerHTML = html; if (!c.open) c.showModal(); }
 function fechar() { if ($('caixa').open) $('caixa').close(); }
 F.fechar = fechar;
+/** Só mexe na tela se o conteúdo mudou: evita piscar e perder o toque. */
+function por(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; } }
 function avisoErro(t) { caixa('<h1>Atenção</h1><p>' + esc(t) + '</p><div class="linha"><button class="p"' + ac('fechar') + '>Entendi</button></div>'); }
 var aoConfirmar;
 F.sim = function () { fechar(); aoConfirmar(); };
@@ -166,7 +177,7 @@ function pintar() {
   var n = fila().length, s = $('situacao'), falta = n + (n === 1 ? ' lançamento para enviar' : ' lançamentos para enviar');
   s.className = '';
   if (!sessao) s.textContent = '';
-  else if (enviando) s.textContent = n ? 'Enviando…' : 'Atualizando…';
+  else if (enviando && n) s.textContent = 'Enviando…';
   else if (situacao === 'rede') { s.textContent = 'Sem internet. ' + (n ? falta + '. Está salvo neste aparelho.' : 'Pode continuar usando.'); s.className = n ? 'alerta' : ''; }
   else if (situacao === 'erro') { s.textContent = 'O servidor não respondeu. ' + (n ? falta + '.' : ''); s.className = 'alerta'; }
   else s.textContent = n ? falta : 'Tudo salvo no Google, ' + quando(ler('enviado', new Date().toISOString()));
@@ -174,18 +185,88 @@ function pintar() {
 
 /* ================= telas ================= */
 var T = {};
+/* Caminho das telas. Cada tela aberta é um passo no histórico do navegador, então o Voltar do celular
+   e o botão Voltar fazem a mesma coisa. Passo null: formulário já salvo, o Voltar pula ele. */
+var caminho = [], pos = 0, abertura = String(Date.now()) + Math.random(), salvou = false;
+var FORMULARIOS = ['escolher', 'vender', 'divida', 'fichaCliente', 'produtoNovo', 'usuario'];
+function marca(n) { return { abertura: abertura, n: n }; }
+function mesma(p, nome, x) { return !!p && p.nome === nome && JSON.stringify(p.x) === JSON.stringify(x); }
+/** Roda o que vem depois de salvar: as telas de preencher saem do caminho. */
+function concluir(f) { salvou = true; try { f(); } finally { salvou = false; } }
+
 function ir(nome, x) {
-  redesenhar = null;
-  $('acoes').hidden = false; $('btInicio').hidden = nome === 'inicio';
-  $('tela').innerHTML = T[nome](x);
-  if (T[nome + '_']) T[nome + '_'](x);
-  window.scrollTo(0, 0);
+  if (nome === 'inicio' && !caminho.length) { caminho = [{ nome: nome }]; pos = 0; history.replaceState(marca(0), ''); return desenhar(); }
+  var atual = caminho[pos], i;
+  if (mesma(atual, nome, x)) { var y = window.scrollY; desenhar(); window.scrollTo(0, y); return; }
+  lembrar();
+  for (i = pos - 1; i >= 0; i--) if (mesma(caminho[i], nome, x)) {
+    var passos = pos - i;
+    if (salvou) { caminho.length = i + 1; caminho[i].campos = null; }
+    pos = i; desenhar(true); history.go(-passos);
+    return;
+  }
+  if (salvou && FORMULARIOS.indexOf(atual.nome) >= 0) {
+    // Esta tela ocupa o lugar do formulário e os anteriores dele são pulados
+    for (i = pos - 1; i > 0 && (!caminho[i] || FORMULARIOS.indexOf(caminho[i].nome) >= 0); i--) caminho[i] = null;
+    caminho.length = pos + 1; caminho[pos] = { nome: nome, x: x };
+  } else {
+    caminho.length = ++pos; caminho.push({ nome: nome, x: x });
+    history.pushState(marca(pos), '');
+  }
+  desenhar();
 }
 F.ir = ir;
+F.voltar = function () { if (pos > 0) history.back(); };
+/** Guarda o que estava escrito e a altura da página, para achar tudo igual ao voltar. */
+function lembrar() {
+  var p = caminho[pos], c = {};
+  if (!p) return;
+  document.querySelectorAll('#tela input[id]:not([data-k]):not([type=file]), #tela select[id]').forEach(function (e) { c[e.id] = e.value; });
+  p.campos = c; p.y = window.scrollY;
+}
+function desenhar(voltando) {
+  var p = caminho[pos], t = $('tela');
+  redesenhar = null;
+  $('acoes').hidden = false; $('btInicio').hidden = p.nome === 'inicio'; $('btVoltar').hidden = pos === 0;
+  document.body.classList.toggle('dentro', pos > 0);
+  t._h = t.innerHTML = T[p.nome](p.x);
+  if (T[p.nome + '_']) T[p.nome + '_'](p.x);
+  if (voltando && p.campos) Object.keys(p.campos).forEach(function (id) {
+    var e = $(id);
+    if (!e || e.value === p.campos[id]) return;
+    e.value = p.campos[id];
+    if (e.oninput) e.oninput();
+    if (e.onchange) e.onchange();
+  });
+  window.scrollTo(0, voltando && p.y || 0);
+  if (t.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) t.animate([{ opacity: 0.4, transform: 'translateX(' + (voltando ? '-' : '') + '14px)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: 'ease-out' });
+}
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+window.addEventListener('popstate', function (e) {
+  if (!sessao || !bd || !caminho.length) return;
+  var s = e.state, n = s && s.abertura === abertura ? s.n : -1;
+  if (n === pos) return;
+  // Aviso ou espera na tela: o Voltar fecha o aviso e fica na mesma tela
+  if ($('caixa').open || !$('espera').hidden) { if ($('caixa').open) fechar(); if (n >= 0) history.go(pos - n); else history.pushState(marca(pos), ''); return; }
+  if (n < 0) { lembrar(); caminho = [{ nome: 'inicio' }]; pos = 0; history.replaceState(marca(0), ''); return desenhar(true); }
+  if (!caminho[n]) return history.back();
+  lembrar(); var volta = n < pos; pos = n; desenhar(volta);
+});
+
+/* Atualização vinda do servidor: espera o dedo sair da tela, para não perder o toque. */
+var dedo = false, pendente = false;
+function atualizarTela() {
+  if (dedo) { pendente = true; return; }
+  pendente = false;
+  if (redesenhar && sessao && bd && !$('caixa').open) redesenhar();
+}
+function soltou() { dedo = false; if (pendente) setTimeout(atualizarTela, 80); }
+document.addEventListener('pointerdown', function () { dedo = true; }, true);
+['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, soltou, true); });
 
 /* ---- entrar ---- */
 function telaEntrar(msg) {
-  redesenhar = null; $('acoes').hidden = true; pintar();
+  redesenhar = null; caminho = []; pos = 0; $('acoes').hidden = $('btVoltar').hidden = true; document.body.classList.remove('dentro'); pintar();
   if (!window.CONFIG.SERVIDOR || !window.CONFIG.CLIENT_ID) { $('tela').innerHTML = '<div class="entrar"><h1>Falta configurar</h1><p>Preencha o arquivo config.js. O passo a passo está no LEIA-ME.</p></div>'; return; }
   $('tela').innerHTML = '<div class="entrar"><h1>Entrar</h1><p>' + esc(msg || 'Use a sua conta Google.') + '</p><div class="g" id="google"></div><p class="sub" id="dica"></p></div>';
   function botao() {
@@ -218,13 +299,14 @@ F.sair = function () {
   if (fila().length) return avisoErro('Ainda há lançamentos para enviar. Conecte na internet antes de sair.');
   confirmar('Sair do aplicativo?', 'Os dados da loja saem deste aparelho.', 'Sim, sair', function () {
     postar({ acao: 'sair', token: sessao.token }).catch(function () {});
-    sessao = base = bd = null; ['sessao', 'base'].forEach(apagar); telaEntrar();
+    sessao = base = bd = venda = registros = null; ['sessao', 'base'].forEach(apagar); telaEntrar();
   });
 };
 
 /* ---- início ---- */
 function resumo(c) {
-  var l = R.abertas(bd, c.id), h = hoje();
+  if (!dividas) { dividas = {}; bd.lista('Parcelas').forEach(function (p) { (dividas[p.clienteId] = dividas[p.clienteId] || []).push(p); }); }
+  var l = R.abertas({ lista: function () { return dividas[c.id] || []; } }, c.id), h = hoje();
   function soma(x) { return x.reduce(function (s, p) { return s + cent(R.resta(p)); }, 0) / 100; }
   return { c: c, deve: soma(l), atrasado: soma(l.filter(function (p) { return p.vencimento < h; })), prox: l[0] };
 }
@@ -246,7 +328,7 @@ T.inicio = function () {
     '<h2>Total que os clientes devem</h2><div class="grande">' + real(tudo) + '</div>' +
     '<h2>Pagamentos atrasados</h2><div class="lista">' + (at.map(linhaCliente).join('') || vazio('Nenhum cliente atrasado.')) + '</div>';
 };
-T.inicio_ = function () { redesenhar = function () { $('tela').innerHTML = T.inicio(); }; };
+T.inicio_ = function () { redesenhar = function () { por($('tela'), T.inicio()); }; };
 
 /* ---- menu ---- */
 T.menu = function () {
@@ -259,19 +341,21 @@ T.menu = function () {
 };
 /* ---- sincronização e backup ---- */
 // O backup é diário: dois dias sem nenhum já é problema
+var copiando = false; // leva uns 30 segundos: a pessoa continua usando o app
 function backupAtrasado() { var b = base.backup; return !!b && (!b.quando || Date.now() - new Date(b.quando).getTime() > 2 * 864e5); }
 T.salvo = function () {
   var n = fila().length, e = ler('enviado', ''), b = base.backup || {}, certo = !n && situacao === 'ok';
   return '<h1>Está tudo salvo?</h1><div class="quadro margem"><b>Deste aparelho para o Google</b><div class="grande ' + (certo ? 'pago' : 'atraso') + '">' + (certo ? 'Sincronizado' : n ? 'Falta enviar ' + n : 'Sem conexão') + '</div>' +
     '<p>' + (e ? 'Última conexão: ' + quando(e) + '.' : '') + (n ? ' O que falta está salvo neste aparelho. Não limpe o navegador nem desinstale o app.' : '') + '</p><button' + ac('enviar') + '>Sincronizar agora</button></div>' +
     '<div class="quadro"><b>Backup no Google Drive</b><div class="grande ' + (backupAtrasado() || b.falhou || !b.quando ? 'atraso' : 'pago') + '">' + (b.falhou ? 'O último falhou' : !b.quando ? 'Nenhum ainda' : backupAtrasado() ? 'Atrasado' : 'Em dia') + '</div>' +
-    '<p>' + (b.quando ? 'Último backup: ' + quando(b.quando) + '. ' : '') + 'O Google faz um por dia, às 22h, mesmo com o app fechado.</p><div class="linha"><button' + ac('backup') + '>Fazer backup agora</button>' +
+    '<p>' + (b.quando ? 'Último backup: ' + quando(b.quando) + '. ' : '') + 'O Google faz um por dia, às 22h, mesmo com o app fechado.</p><div class="linha"><button' + ac('backup') + '' + (copiando ? ' disabled' : '') + '>' + (copiando ? 'Fazendo backup…' : 'Fazer backup agora') + '</button>' +
     (/^[\w-]+$/.test(b.pasta || '') ? '<a class="botao" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/' + b.pasta + '">Abrir a pasta no Drive</a>' : '') + '</div></div>';
 };
-T.salvo_ = function () { redesenhar = function () { $('tela').innerHTML = T.salvo(); }; };
+T.salvo_ = function () { redesenhar = function () { por($('tela'), T.salvo()); }; };
 F.backup = function () {
   if (fila().length) return avisoErro('Ainda há lançamentos para enviar. Sincronize primeiro, para o backup sair completo.');
-  direto('fazerBackup', {}, function () { situacao = 'ok'; ir('salvo'); aviso('Backup salvo no Google Drive.'); });
+  copiando = true; atualizarTela();
+  direto('fazerBackup', {}, function () { copiando = false; situacao = 'ok'; atualizarTela(); aviso('Backup salvo no Google Drive.'); }, function () { copiando = false; atualizarTela(); });
 };
 F.enviar = function () { sincronizar().then(function () { aviso(situacao === 'ok' ? 'Dados atualizados.' : 'Não consegui conectar. Tente mais tarde.'); }); };
 
@@ -286,7 +370,7 @@ T.clientes_ = function (modo) {
     var l = bd.lista('Clientes').filter(function (c) { return (c.ativo === 'SIM') === (modo !== 'desativados'); });
     l = busca(l, $('q').value, function (c) { return c.nome + ' ' + c.telefone; }).sort(nomeOrdem).map(resumo);
     if (modo === 'receber') l = l.filter(function (x) { return x.deve > 0; });
-    $('l').innerHTML = l.map(linhaCliente).join('') || vazio(modo === 'receber' ? 'Nenhum cliente com dívida.' : 'Nenhum cliente aqui.');
+    por($('l'), l.map(linhaCliente).join('') || vazio(modo === 'receber' ? 'Nenhum cliente com dívida.' : 'Nenhum cliente aqui.'));
   }
   $('q').oninput = redesenhar = des; des();
 };
@@ -399,12 +483,16 @@ function linhaProduto(p, f, direita) {
     (direita === 'preco' ? '<div class="dir"><b>' + real(p.preco) + '</b></div>' : '<div class="dir qtd' + (p.qtd ? '' : ' atraso') + '">' + (p.qtd || 'Acabou') + '</div>') + '</button>';
 }
 function porTexto(p) { return p.codigo + ' ' + p.descricao; }
-F.novaVenda = function () { venda = { itens: [], aPrazo: false }; ir('escolher'); };
+F.novaVenda = function (outra) {
+  if (!outra && venda && venda.itens.length) return caixa('<h1>Tem uma venda começada</h1><p>' + esc(venda.itens.map(function (i) { return i.qtd + 'x ' + bd.achar('Produtos', i.id).descricao; }).join('\n')) + '</p><div class="linha"><button class="p"' + ac('continuarVenda') + '>Continuar esta venda</button><button' + ac('novaVenda', true) + '>Começar outra</button></div>');
+  fechar(); venda = { itens: [], aPrazo: false }; ir('escolher');
+};
+F.continuarVenda = function () { fechar(); ir('vender'); };
 T.escolher = function () { return '<h1>O que foi vendido?</h1><input id="q" placeholder="Escreva o nome ou o código" aria-label="Procurar produto"><div class="linha margem">' + (venda.itens.length ? '<button' + ac('ir', 'vender') + '>Voltar para a venda</button>' : '') + '</div><div class="lista" id="l"></div>'; };
 T.escolher_ = function () {
   function des() {
     var l = bd.lista('Produtos').filter(function (p) { return p.setor !== 'USO DA LOJA' && p.ativo === 'SIM' && p.qtd > 0 && !venda.itens.some(function (i) { return i.id === p.id; }); });
-    $('l').innerHTML = busca(l, $('q').value, porTexto).sort(nomeOrdem).map(function (p) { return linhaProduto(p, ac('porItem', p.id), 'preco'); }).join('') || vazio('Nenhum produto encontrado.');
+    por($('l'), busca(l, $('q').value, porTexto).sort(nomeOrdem).map(function (p) { return linhaProduto(p, ac('porItem', p.id), 'preco'); }).join('') || vazio('Nenhum produto encontrado.'));
   }
   $('q').oninput = redesenhar = des; des();
 };
@@ -449,7 +537,7 @@ F.fecharVenda = function () {
     txt += '\nCliente: ' + (d.cliente ? d.cliente.nome : bd.achar('Clientes', d.clienteId).nome) + '\nEntrada: ' + real(d.entrada) + '\n' + d.parcelas.length + (d.parcelas.length > 1 ? ' parcelas de ' : ' parcela de ') + real(d.parcelas[0].valor);
   } else txt += '\nPago à vista';
   confirmar('Confirmar venda', txt, 'Sim, vendi', function () {
-    fazer('vender', d, function () { if (d.aPrazo) ir('cliente', d.clienteId || d.cliente.id); else ir('inicio'); aviso('Venda de ' + real(t) + ' salva.'); });
+    fazer('vender', d, function () { venda = null; if (d.aPrazo) ir('cliente', d.clienteId || d.cliente.id); else ir('inicio'); aviso('Venda de ' + real(t) + ' salva.'); });
   });
 };
 T.vendasHoje = function () {
@@ -463,16 +551,62 @@ T.estoque = function () {
   return '<h1>Estoque</h1><button class="p margem"' + ac('ir', 'chegou') + '>Chegou mercadoria</button><input id="q" placeholder="Escreva o nome ou o código" aria-label="Procurar produto"><div class="abas">' + ['TODOS'].concat(R.SETORES, 'DESATIVADOS').map(function (s) { return '<button data-s="' + s + '">' + s.charAt(0) + s.slice(1).toLowerCase() + '</button>'; }).join('') + '</div><p id="r"></p><div class="lista" id="l"></div>';
 };
 T.estoque_ = function () {
+  aberto = null;
   function des() {
+    tirarEdicao();
     var l = bd.lista('Produtos').filter(function (p) { return setor === 'DESATIVADOS' ? p.ativo !== 'SIM' : p.ativo === 'SIM' && (setor === 'TODOS' || p.setor === setor); });
     l = busca(l, $('q').value, porTexto).sort(nomeOrdem);
     document.querySelectorAll('[data-s]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.s === setor); });
     var q = l.reduce(function (s, p) { return s + p.qtd; }, 0), t = l.reduce(function (s, p) { return s + cent(p.preco) * p.qtd; }, 0) / 100;
     $('r').innerHTML = '<b>' + q + (q === 1 ? ' peça' : ' peças') + '</b>, no valor de <b>' + real(t) + '</b>';
-    $('l').innerHTML = l.map(function (p) { return linhaProduto(p, ac('ir', 'produto', p.id)); }).join('') || vazio('Nenhum produto encontrado.');
+    por($('l'), l.map(function (p) { return linhaProduto(p, ac('editarAqui', p.id) + ' id="i-' + esc(p.id) + '" aria-expanded="false"'); }).join('') || vazio('Nenhum produto encontrado.'));
   }
-  document.querySelectorAll('[data-s]').forEach(function (b) { b.onclick = function () { setor = b.dataset.s; des(); }; });
-  $('q').oninput = redesenhar = des; des();
+  document.querySelectorAll('[data-s]').forEach(function (b) { b.onclick = function () { semPerder(function () { setor = b.dataset.s; des(); }); }; });
+  $('q').oninput = desenharEstoque = des;
+  redesenhar = function () { if (!aberto) des(); }; // não apaga o que está sendo escrito
+  des();
+};
+/* Corrigir na própria lista: o produto tocado abre logo abaixo dele. */
+var aberto = null, desenharEstoque; // { id, qtd, versao, antes } de quando abriu
+function tirarEdicao() {
+  if (!aberto) return;
+  var e = $('edita'), b = $('i-' + aberto.id);
+  if (e) e.remove();
+  if (b) b.setAttribute('aria-expanded', 'false');
+  aberto = null;
+}
+function escrito() { return ['pc', 'pd', 'ps', 'pp', 'pq'].map(function (i) { return $(i).value.trim(); }).join('|'); }
+function semPerder(f) {
+  if (!aberto || escrito() === aberto.antes) return f();
+  confirmar('Sair sem salvar?', 'Você mudou ' + bd.achar('Produtos', aberto.id).descricao + ' e ainda não salvou.', 'Sair sem salvar', f);
+}
+F.editarAqui = function (id) {
+  semPerder(function () {
+    var mesmo = aberto && aberto.id === id;
+    tirarEdicao(); desenharEstoque();
+    if (mesmo) return;
+    var p = bd.achar('Produtos', id), b = $('i-' + id);
+    if (!p || !b) return;
+    b.setAttribute('aria-expanded', 'true');
+    b.insertAdjacentHTML('afterend', '<div class="edita" id="edita"><label for="pq">Quantas tem</label><div class="conta"><button' + ac('mais', -1) + ' aria-label="Tirar uma">−</button><input id="pq" inputmode="numeric" value="' + p.qtd + '"><button' + ac('mais', 1) + ' aria-label="Pôr mais uma">+</button></div>' +
+      campoPreco(p) + camposProduto(p, true) + '<div class="linha"><button class="p"' + ac('salvarAqui') + '>Salvar</button><button' + ac('editarAqui', id) + '>Fechar</button><button class="leve"' + ac('ir', 'produto', id) + '>Entrada com nota ou desativar</button></div></div>');
+    aberto = { id: id, qtd: p.qtd, versao: p.versao }; aberto.antes = escrito();
+    // Se não couber, sobe até o nome do produto encostar no cabeçalho
+    if ($('edita').getBoundingClientRect().bottom > window.innerHeight) window.scrollBy(0, b.getBoundingClientRect().top - document.querySelector('header').offsetHeight - 4);
+  });
+};
+F.mais = function (n) { var q = quantos($('pq').value); $('pq').value = Math.max(0, (q >= 0 ? q : 0) + n); };
+F.salvarAqui = function () {
+  var a = aberto, d = { id: a.id, versao: a.versao }, e = lerProduto(d), q = quantos($('pq').value), p = bd.achar('Produtos', a.id);
+  if (e) return avisoErro(e);
+  if (!(q >= 0)) return avisoErro('Escreva quantas peças tem.');
+  var mudou = R.texto(d.codigo) !== p.codigo || R.texto(d.descricao).toUpperCase() !== p.descricao || d.setor !== p.setor || cent(d.preco) !== cent(p.preco);
+  function fim() {
+    tirarEdicao(); desenharEstoque();
+    aviso(!mudou && q === a.qtd ? 'Nada mudou.' : 'Salvo.' + (q !== a.qtd ? ' Quantidade de ' + a.qtd + ' para ' + q + '.' : ''));
+  }
+  function contar() { if (q === a.qtd) fim(); else fazer('contarEstoque', { id: a.id, contado: q, visto: a.qtd }, fim); }
+  if (mudou) fazer('editarProduto', d, contar); else contar();
 };
 function camposNota() {
   return '<div class="dupla"><div><label for="nn">Número da nota (se tiver)</label><input id="nn" inputmode="numeric" value="' + esc(nota.nota) + '"></div><div><label for="nf">Fornecedor (se quiser)</label><input id="nf" value="' + esc(nota.fornecedor) + '"></div></div>';
@@ -500,10 +634,10 @@ F.entrada = function (id, campoQtd, volta) {
   fazer('entrada', lerNota({ id: id, qtd: q }), function () { if (volta) ir(volta); else ir('produto', id); aviso('Entrada salva. Agora tem ' + bd.achar('Produtos', id).qtd + '.'); });
 };
 
-function camposProduto(p) {
+function campoPreco(p) { return '<label for="pp">Preço</label><input id="pp" inputmode="decimal" placeholder="0,00" value="' + (p.id ? campo(p.preco) : '') + '">'; }
+function camposProduto(p, semPreco) {
   return '<label for="pc">Código da nota (se tiver)</label><input id="pc" value="' + esc(p.codigo) + '"><label for="pd">Nome do produto</label><input id="pd" value="' + esc(p.descricao) + '">' +
-    '<label for="ps">Setor</label><select id="ps"><option value="">Escolha…</option>' + R.SETORES.map(function (s) { return '<option' + (s === p.setor ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
-    '<label for="pp">Preço</label><input id="pp" inputmode="decimal" placeholder="0,00" value="' + (p.id ? campo(p.preco) : '') + '">';
+    '<label for="ps">Setor</label><select id="ps"><option value="">Escolha…</option>' + R.SETORES.map(function (s) { return '<option' + (s === p.setor ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' + (semPreco ? '' : campoPreco(p));
 }
 function lerProduto(d) {
   d.setor = $('ps').value; d.descricao = $('pd').value; d.codigo = $('pc').value; d.preco = valor($('pp').value);
@@ -576,7 +710,7 @@ T.conferir = function () {
     return h + '<p>' + esc(detalhe(c)).replace(/\n/g, '<br>') + '</p><p class="atraso">' + esc(c.motivo) + '</p><div class="linha"><button class="p"' + ac('resolver', c.id, 'TENTAR') + '>Tentar de novo</button><button' + ac('descartar', c.id) + '>Descartar</button></div></div>';
   }).join('') || '<div class="lista">' + vazio('Nada para conferir.') + '</div>');
 };
-T.conferir_ = function () { redesenhar = function () { $('tela').innerHTML = T.conferir(); }; };
+T.conferir_ = function () { redesenhar = function () { por($('tela'), T.conferir()); }; };
 F.resolver = function (id, modo) { direto('resolver', { id: id, modo: modo }, function () { ir('conferir'); aviso(modo === 'TENTAR' ? 'Lançamento salvo.' : 'Pronto.'); }); };
 F.descartar = function (id) { confirmar('Descartar este lançamento?', 'Ele não vai entrar no estoque nem nas dívidas. Continua anotado na planilha.', 'Sim, descartar', function () { F.resolver(id, 'DESCARTAR'); }); };
 
@@ -593,12 +727,16 @@ T.usuario = function (id) {
 };
 F.salvarUsuario = function () { direto('salvarUsuario', { dados: { email: $('ue').value, nome: $('un').value, perfil: $('up').value, ativo: $('ua').value === 'SIM' } }, function () { ir('usuarios'); aviso('Usuário salvo.'); }); };
 F.encerrar = function (email) { confirmar('Encerrar em todos os aparelhos?', email + ' vai precisar entrar de novo.', 'Sim, encerrar', function () { direto('encerrarAcessos', { email: email }, function () { aviso('Acessos encerrados.'); }); }); };
-F.historico = function () {
-  direto('historico', {}, function (r) {
-    ir('historico', r.itens);
-  });
+var registros = null;
+F.historico = function () { ir('historico'); };
+T.historico_ = function () {
+  redesenhar = function () { por($('tela'), T.historico()); };
+  var minha = redesenhar;
+  direto('historico', {}, function (r) { registros = r.itens; if (redesenhar === minha) atualizarTela(); }, function () {});
 };
-T.historico = function (l) {
+T.historico = function () {
+  var l = registros;
+  if (!l) return '<h1>Histórico</h1><div class="lista">' + vazio('Carregando…') + '</div>';
   return '<h1>Histórico</h1><p class="sub">Últimos 200 registros. O resto está na planilha.</p><div class="lista">' + l.map(function (h) { return '<div class="item"><div>' + esc(h.resumo || h.acao) + '<div class="sub">' + esc(new Date(h.quando).toLocaleString('pt-BR')) + ' · ' + esc(h.usuario) + '</div></div></div>'; }).join('') + '</div>';
 };
 T.importar = function () { return '<h1>Importar produtos</h1><p>Escolha o arquivo estoque-inicial.json. Produto que já existe não entra de novo.</p><input type="file" id="arq" accept=".json" aria-label="Arquivo"><div class="linha"><button class="p"' + ac('importar') + '>Importar</button></div>'; };
@@ -614,7 +752,7 @@ F.importar = function () {
 /* ================= versão nova ================= */
 var novaVersao = null, registro = null;
 function faixaVersao() { return '<div class="faixa"><b>Tem uma versão nova do app</b><button class="p"' + ac('atualizar') + '>Atualizar agora</button></div>'; }
-function temNova(w) { novaVersao = w; if (redesenhar && sessao && bd) redesenhar(); aviso('Tem uma versão nova do app. Toque em Menu.'); }
+function temNova(w) { novaVersao = w; if (redesenhar && sessao && bd) atualizarTela(); aviso('Tem uma versão nova do app. Toque em Menu.'); }
 F.atualizar = function () { ocupado('Atualizando…'); novaVersao.postMessage('atualizar'); };
 F.procurarVersao = function () {
   if (!registro) return aviso('Este é o app mais novo.');
@@ -642,7 +780,7 @@ window.addEventListener('offline', function () { situacao = 'rede'; pintar(); })
 window.addEventListener('storage', function (e) {
   if (!e.key || e.key.indexOf(P) !== 0) return;
   if (e.key === P + 'sessao') return location.reload();
-  base = ler('base', base); recalcular(); pintar(); if (redesenhar && bd && !$('caixa').open) redesenhar();
+  base = ler('base', base); recalcular(); pintar(); atualizarTela();
 });
 setInterval(function () { if (document.visibilityState === 'visible') sincronizar(); }, 120000);
 

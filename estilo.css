@@ -1,17 +1,20 @@
 :root{--verm:#D00018;--escuro:#171717;--cinza:#5c5c5c;--linha:#d9d9d9;--fundo:#f3f3f3;--verde:#14713a}
 *{box-sizing:border-box}
+html{touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 [hidden]{display:none!important}
 body{margin:0;background:var(--fundo);color:var(--escuro);font:20px/1.4 "Segoe UI",Roboto,Arial,sans-serif}
-header{background:#fff;border-bottom:4px solid var(--verm)}
+header{background:#fff;border-bottom:4px solid var(--verm);position:sticky;top:0;z-index:3}
 .topo{max-width:900px;margin:auto;padding:10px 16px;display:flex;align-items:center;gap:16px;justify-content:space-between}
 .topo img{height:76px;width:auto;display:block}
 main{max-width:900px;margin:auto;padding:20px 16px 80px}
 h1{font-size:30px;margin:0 0 16px;line-height:1.2}
 h2{font-size:23px;margin:32px 0 10px}
 button{font:inherit;font-weight:600;min-height:54px;padding:10px 20px;border-radius:8px;border:2px solid var(--escuro);background:#fff;color:var(--escuro);cursor:pointer}
-button:hover{background:#f0f0f0}
+button:active,a.botao:active{background:#e2e2e2}
+button:disabled{opacity:.6;cursor:default}
+@media(hover:hover){button:hover{background:#f0f0f0}button.p:hover{background:#a90013}}
 button.p{background:var(--verm);border-color:var(--verm);color:#fff}
-button.p:hover{background:#a90013}
+button.p:active{background:#8a0010}
 button.leve{border-color:transparent;background:none;text-decoration:underline;font-weight:400;padding:8px}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:4px solid #1a6fd6;outline-offset:2px}
 .menu{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -40,7 +43,7 @@ dialog{border:0;border-radius:12px;padding:24px;max-width:560px;width:calc(100% 
 dialog::backdrop{background:rgba(0,0,0,.55)}
 dialog p{margin:0 0 8px;white-space:pre-line}
 #espera{position:fixed;inset:0;background:rgba(255,255,255,.85);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;z-index:5}
-#aviso{position:fixed;left:16px;right:16px;bottom:16px;margin:auto;max-width:620px;background:var(--verde);color:#fff;font-weight:600;padding:18px 20px;border-radius:8px;z-index:4}
+#aviso{position:fixed;left:16px;right:16px;bottom:16px;margin:auto;max-width:620px;pointer-events:none;background:var(--verde);color:#fff;font-weight:600;padding:18px 20px;border-radius:8px;z-index:4}
 @media(max-width:600px){.menu,.dupla{grid-template-columns:1fr}.menu button{min-height:92px}.topo img{height:58px}}
 .acoes{display:flex;gap:10px;align-items:center}
 .acoes button{min-height:48px;padding:8px 16px}
@@ -53,3 +56,12 @@ dialog p{margin:0 0 8px;white-space:pre-line}
 .entrar .g{display:flex;justify-content:center;margin:24px 0;min-height:44px}
 a.botao{display:inline-flex;align-items:center;font-weight:600;min-height:54px;padding:10px 20px;border-radius:8px;border:2px solid var(--escuro);background:#fff;color:var(--escuro);text-decoration:none}
 a.botao:focus-visible{outline:4px solid #1a6fd6;outline-offset:2px}
+#btVoltar{min-height:48px;padding:8px 18px 8px 12px;white-space:nowrap}
+#btVoltar span{font-size:28px;line-height:20px}
+.dentro .topo img{height:48px;margin-right:auto}
+@media(max-width:600px){.dentro .topo{padding:8px 12px}.dentro .topo img{display:none}.acoes button{padding:8px 14px}}
+.item[aria-expanded=true]{background:#fff3f4;box-shadow:inset 6px 0 0 var(--verm)}
+.edita{padding:4px 16px 20px;border-bottom:4px solid var(--verm);background:#fff3f4}
+.conta{display:flex;gap:10px;max-width:320px}
+.conta input{text-align:center;font-size:26px;font-weight:700;min-width:0}
+.conta button{min-width:64px;font-size:28px;padding:0}
