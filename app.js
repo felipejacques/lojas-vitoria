@@ -126,7 +126,24 @@ document.addEventListener('click', function (e) {
   if ($('opcoes').open && (b || e.target === $('opcoes'))) $('opcoes').close();
   if (b) F[b.dataset.f].apply(b, JSON.parse(b.dataset.a || '[]'));
 });
-function campo(v) { return Number(v).toFixed(2).replace('.', ','); }
+/* Campo de dinheiro: a pessoa digita só os números e os dois últimos são os centavos (144290 vira R$ 1.442,90). */
+document.addEventListener('input', function (e) {
+  var c = e.target;
+  if (!c.matches('[data-real]')) return;
+  var tipo = e.inputType || '', colado = tipo === 'insertFromPaste' ? valor(c.value) : NaN;
+  var depois = c.value.slice(c.selectionEnd).replace(/\D/g, '').length;
+  var n = colado >= 0 ? cent(colado) : Number(c.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 10));
+  // Apagou tudo: fica vazio, e não R$ 0,00
+  c.value = !/\d/.test(c.value) || (!n && tipo.indexOf('delete') === 0) ? '' : real(n / 100);
+  var i = c.value.length;
+  if (!(colado >= 0)) for (; depois > 0 && i > 3; i--) if (/\d/.test(c.value.charAt(i - 1))) depois--;
+  c.setSelectionRange(i, i);
+}, true);
+// Ao entrar no campo seleciona o valor: é só digitar o novo por cima
+document.addEventListener('focusin', function (e) {
+  var c = e.target;
+  if (c.matches('[data-real]')) setTimeout(function () { if (document.activeElement === c) c.select(); }, 0);
+});
 function data(s) { return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4); }
 function limpo(s) { return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
 // Aceita 1.250,50 | 1250,50 | 1250.50 | 1.250
@@ -385,7 +402,7 @@ T.cliente = function (id) {
   var vs = bd.lista('Vendas').filter(function (v) { return v.clienteId === id; }).reverse();
   return '<h1>' + esc(c.nome) + '</h1>' + (tel ? '<p class="sub">' + esc(tel) + '</p>' : '') + (c.ativo === 'SIM' ? '' : '<p class="atraso">Desativado</p>') +
     '<div class="quadro"><div>Deve ao todo</div><div class="grande">' + real(x.deve) + '</div>' + (x.atrasado > 0 ? '<div class="atraso">Atrasado: ' + real(x.atrasado) + '</div>' : '') +
-    (ab.length ? '<label for="vp">Quanto o cliente pagou?</label><input id="vp" inputmode="decimal" value="' + campo(R.resta(ab[0])) + '"><div class="linha"><button class="p"' + ac('receber', id) + '>Receber pagamento</button></div>' : '') + '</div>' +
+    (ab.length ? '<label for="vp">Quanto o cliente pagou?</label><input id="vp" inputmode="numeric" data-real value="' + real(R.resta(ab[0])) + '"><div class="linha"><button class="p"' + ac('receber', id) + '>Receber pagamento</button></div>' : '') + '</div>' +
     '<h2>Parcelas em aberto</h2><div class="lista">' + (ab.map(function (p) {
       var v = bd.achar('Vendas', p.vendaId), at = p.vencimento < h;
       return '<div class="item"><div><b' + (at ? ' class="atraso"' : '') + '>Vence ' + data(p.vencimento) + (at ? ' (atrasada)' : '') + '</b><div class="sub">Parcela ' + esc(p.numero) + ' · ' + esc(v ? v.descricao : '') + (p.pago > 0 ? '<br>Já pagou ' + real(p.pago) + ' desta parcela' : '') + '</div></div><div class="dir"><b>' + real(R.resta(p)) + '</b></div></div>';
@@ -463,7 +480,7 @@ function ligarCliente() { $('cs').onchange = function () { $('cnovo').hidden = $
 
 T.divida = function (id) {
   return '<h1>Lançar dívida antiga</h1><p>Use para quem já devia antes do aplicativo. Não mexe no estoque.</p>' + camposCliente(id) +
-    '<label for="dd">O que comprou?</label><input id="dd"><label for="dt">Quanto ainda falta pagar?</label><input id="dt" inputmode="decimal" placeholder="0,00">' + camposParcelas() +
+    '<label for="dd">O que comprou?</label><input id="dd"><label for="dt">Quanto ainda falta pagar?</label><input id="dt" inputmode="numeric" data-real placeholder="R$ 0,00">' + camposParcelas() +
     '<h2>Parcelas</h2><div class="lista" id="prev"></div><div class="linha"><button class="p"' + ac('salvarDivida') + '>Salvar dívida</button></div>';
 };
 T.divida_ = function () {
@@ -501,16 +518,16 @@ T.escolher_ = function () {
   }
   $('q').oninput = redesenhar = des; des();
 };
-F.porItem = function (id) { venda.itens.push({ id: id, qtd: '1', preco: campo(bd.achar('Produtos', id).preco) }); ir('vender'); };
+F.porItem = function (id) { venda.itens.push({ id: id, qtd: '1', preco: real(bd.achar('Produtos', id).preco) }); ir('vender'); };
 F.tirar = function (i) { venda.itens.splice(i, 1); ir(venda.itens.length ? 'vender' : 'escolher'); };
 function totalVenda() { return venda.itens.reduce(function (s, i) { return s + cent(valor(i.preco)) * quantos(i.qtd); }, 0) / 100; }
 T.vender = function () {
   return '<h1>Venda</h1>' + venda.itens.map(function (i, n) {
     var p = bd.achar('Produtos', i.id);
-    return '<div class="quadro margem"><b>' + esc(p.descricao) + '</b><div class="dupla"><div><label for="q' + n + '">Quantidade (tem ' + p.qtd + ')</label><input id="q' + n + '" data-i="' + n + '" data-k="qtd" inputmode="numeric" value="' + esc(i.qtd) + '"></div><div><label for="p' + n + '">Preço de cada um</label><input id="p' + n + '" data-i="' + n + '" data-k="preco" inputmode="decimal" value="' + esc(i.preco) + '"></div></div><button class="leve esq"' + ac('tirar', n) + '>Tirar este produto</button></div>';
+    return '<div class="quadro margem"><b>' + esc(p.descricao) + '</b><div class="dupla"><div><label for="q' + n + '">Quantidade (tem ' + p.qtd + ')</label><input id="q' + n + '" data-i="' + n + '" data-k="qtd" inputmode="numeric" value="' + esc(i.qtd) + '"></div><div><label for="p' + n + '">Preço de cada um</label><input id="p' + n + '" data-i="' + n + '" data-k="preco" inputmode="numeric" data-real value="' + esc(i.preco) + '"></div></div><button class="leve esq"' + ac('tirar', n) + '>Tirar este produto</button></div>';
   }).join('') + '<button' + ac('ir', 'escolher') + '>Colocar mais um produto</button><h2>Total</h2><div class="grande" id="tot"></div>' +
     '<h2>Como vai pagar?</h2><div class="abas"><button id="av"' + ac('prazo', false) + '>À vista</button><button id="ap"' + ac('prazo', true) + '>A prazo</button></div><div id="fp">' + camposCliente() +
-    '<label for="en">Deu entrada? Quanto?</label><input id="en" inputmode="decimal" value="0,00">' + camposParcelas() + '<h2>Parcelas</h2><div class="lista" id="prev"></div></div>' +
+    '<label for="en">Deu entrada? Quanto?</label><input id="en" inputmode="numeric" data-real value="R$ 0,00">' + camposParcelas() + '<h2>Parcelas</h2><div class="lista" id="prev"></div></div>' +
     '<div class="linha"><button class="p"' + ac('fecharVenda') + '>Salvar venda</button></div>';
 };
 T.vender_ = function () {
@@ -718,7 +735,7 @@ F.entrada = function (id, campoQtd, volta) {
   fazer('entrada', lerNota({ id: id, qtd: q }), function () { if (volta) ir(volta); else ir('produto', id); aviso('Entrada salva. Agora tem ' + bd.achar('Produtos', id).qtd + '.'); });
 };
 
-function campoPreco(p) { return '<label for="pp">Preço</label><input id="pp" inputmode="decimal" placeholder="0,00" value="' + (p.id ? campo(p.preco) : '') + '">'; }
+function campoPreco(p) { return '<label for="pp">Preço</label><input id="pp" inputmode="numeric" data-real placeholder="R$ 0,00" value="' + (p.id ? real(p.preco) : '') + '">'; }
 function camposProduto(p, semPreco) {
   return '<label for="pc">Código da nota (se tiver)</label><input id="pc" value="' + esc(p.codigo) + '"><label for="pd">Nome do produto</label><input id="pd" value="' + esc(p.descricao) + '">' +
     '<label for="ps">Setor</label><select id="ps"><option value="">Escolha…</option>' + R.SETORES.map(function (s) { return '<option' + (s === p.setor ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' + (semPreco ? '' : campoPreco(p));
