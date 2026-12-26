@@ -38,8 +38,9 @@ function postar(corpo) {
       return r;
     }).finally(function () { clearTimeout(t); });
 }
+function guardarHora() { try { guardar('enviado', new Date().toISOString()); } catch (e) { /* sem espaço: só não mostra a hora */ } }
 function receberEstado(estado) {
-  base = estado;
+  base = estado; guardarHora();
   try { guardar('base', base); } catch (e) { aviso('Este aparelho está sem espaço. O app só vai abrir com internet.'); }
   recalcular();
 }
@@ -140,6 +141,11 @@ function dividir(total, n, primeira) {
   for (var i = 0; i < n; i++) r.push({ vencimento: maisMeses(primeira, i), valor: (b + (i < sobra ? 1 : 0)) / 100 });
   return r;
 }
+/** '2026-12-26T12:00:00Z' vira 'hoje às 09:00' ou '25/12/2026 às 22:04' */
+function quando(iso) {
+  var d = new Date(iso), h = hoje(), dia = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  return (dia === h ? 'hoje' : data(dia)) + ' às ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+}
 function vazio(t) { return '<div class="vazio">' + t + '</div>'; }
 function nomeOrdem(a, b) { return (a.nome || a.descricao).localeCompare(b.nome || b.descricao); }
 
@@ -163,7 +169,7 @@ function pintar() {
   else if (enviando) s.textContent = n ? 'Enviando…' : 'Atualizando…';
   else if (situacao === 'rede') { s.textContent = 'Sem internet. ' + (n ? falta + '. Está salvo neste aparelho.' : 'Pode continuar usando.'); s.className = n ? 'alerta' : ''; }
   else if (situacao === 'erro') { s.textContent = 'O servidor não respondeu. ' + (n ? falta + '.' : ''); s.className = 'alerta'; }
-  else s.textContent = n ? falta : 'Tudo salvo';
+  else s.textContent = n ? falta : 'Tudo salvo no Google, ' + quando(ler('enviado', new Date().toISOString()));
 }
 
 /* ================= telas ================= */
@@ -232,6 +238,7 @@ T.inicio = function () {
   var tudo = r.reduce(function (s, x) { return s + cent(x.deve); }, 0) / 100;
   return (novaVersao ? faixaVersao() : '') +
     (n ? '<div class="faixa"><b>' + n + (n === 1 ? ' lançamento precisa ser conferido' : ' lançamentos precisam ser conferidos') + '</b><button' + ac('ir', 'conferir') + '>Conferir</button></div>' : '') +
+    (backupAtrasado() || (base.backup && base.backup.falhou) ? '<div class="faixa"><b>O backup no Google Drive não está em dia</b><button' + ac('ir', 'salvo') + '>Ver</button></div>' : '') +
     '<div class="menu"><button class="p"' + ac('novaVenda') + '>Vender<small>À vista ou a prazo</small></button>' +
     '<button class="p"' + ac('ir', 'clientes', 'receber') + '>Receber<small>Cliente veio pagar</small></button>' +
     '<button' + ac('ir', 'estoque') + '>Estoque<small>Ver, corrigir, dar entrada</small></button>' +
@@ -246,9 +253,25 @@ T.menu = function () {
   var u = base.usuario, adm = u.perfil === 'ADMIN';
   function b(t, f) { return '<button class="item"' + f + '><b>' + t + '</b></button>'; }
   return '<h1>Menu</h1><p>' + esc(u.nome) + '<br><span class="sub">' + esc(u.email) + '</span></p>' + (novaVersao ? faixaVersao() : '') + '<div class="lista">' +
-    b('Vendas de hoje', ac('ir', 'vendasHoje')) + b('Conferir lançamentos (' + base.Conferir.length + ')', ac('ir', 'conferir')) + b('Enviar e atualizar os dados', ac('enviar')) +
+    b('Vendas de hoje', ac('ir', 'vendasHoje')) + b('Conferir lançamentos (' + base.Conferir.length + ')', ac('ir', 'conferir')) + b('Está tudo salvo? (backup)', ac('ir', 'salvo')) +
     (adm ? b('Usuários', ac('ir', 'usuarios')) + b('Histórico', ac('historico')) + b('Importar produtos', ac('ir', 'importar')) : '') +
     b('Sair', ac('sair')) + '</div><p class="sub">Versão ' + esc(self.VERSAO) + '</p><button' + ac('procurarVersao') + '>Procurar atualização</button>';
+};
+/* ---- sincronização e backup ---- */
+// O backup é diário: dois dias sem nenhum já é problema
+function backupAtrasado() { var b = base.backup; return !!b && (!b.quando || Date.now() - new Date(b.quando).getTime() > 2 * 864e5); }
+T.salvo = function () {
+  var n = fila().length, e = ler('enviado', ''), b = base.backup || {}, certo = !n && situacao === 'ok';
+  return '<h1>Está tudo salvo?</h1><div class="quadro margem"><b>Deste aparelho para o Google</b><div class="grande ' + (certo ? 'pago' : 'atraso') + '">' + (certo ? 'Sincronizado' : n ? 'Falta enviar ' + n : 'Sem conexão') + '</div>' +
+    '<p>' + (e ? 'Última conexão: ' + quando(e) + '.' : '') + (n ? ' O que falta está salvo neste aparelho. Não limpe o navegador nem desinstale o app.' : '') + '</p><button' + ac('enviar') + '>Sincronizar agora</button></div>' +
+    '<div class="quadro"><b>Backup no Google Drive</b><div class="grande ' + (backupAtrasado() || b.falhou || !b.quando ? 'atraso' : 'pago') + '">' + (b.falhou ? 'O último falhou' : !b.quando ? 'Nenhum ainda' : backupAtrasado() ? 'Atrasado' : 'Em dia') + '</div>' +
+    '<p>' + (b.quando ? 'Último backup: ' + quando(b.quando) + '. ' : '') + 'O Google faz um por dia, às 22h, mesmo com o app fechado.</p><div class="linha"><button' + ac('backup') + '>Fazer backup agora</button>' +
+    (/^[\w-]+$/.test(b.pasta || '') ? '<a class="botao" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/' + b.pasta + '">Abrir a pasta no Drive</a>' : '') + '</div></div>';
+};
+T.salvo_ = function () { redesenhar = function () { $('tela').innerHTML = T.salvo(); }; };
+F.backup = function () {
+  if (fila().length) return avisoErro('Ainda há lançamentos para enviar. Sincronize primeiro, para o backup sair completo.');
+  direto('fazerBackup', {}, function () { situacao = 'ok'; ir('salvo'); aviso('Backup salvo no Google Drive.'); });
 };
 F.enviar = function () { sincronizar().then(function () { aviso(situacao === 'ok' ? 'Dados atualizados.' : 'Não consegui conectar. Tente mais tarde.'); }); };
 

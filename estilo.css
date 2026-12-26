@@ -51,3 +51,5 @@ dialog p{margin:0 0 8px;white-space:pre-line}
 .margem{margin-bottom:16px}
 .entrar{max-width:420px;margin:40px auto;text-align:center}
 .entrar .g{display:flex;justify-content:center;margin:24px 0;min-height:44px}
+a.botao{display:inline-flex;align-items:center;font-weight:600;min-height:54px;padding:10px 20px;border-radius:8px;border:2px solid var(--escuro);background:#fff;color:var(--escuro);text-decoration:none}
+a.botao:focus-visible{outline:4px solid #1a6fd6;outline-offset:2px}

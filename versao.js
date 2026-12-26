@@ -1,2 +1,2 @@
 // Aumente a cada publicação. É isto que faz o aviso "Atualizar agora" aparecer nos aparelhos.
-self.VERSAO = '1.0.0';
+self.VERSAO = '1.1.0';
