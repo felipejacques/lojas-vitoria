@@ -91,7 +91,7 @@ var Regras = (function () {
   /* Cada ação confere tudo ANTES de gravar e devolve o texto do histórico. */
   var acoes = {
     novoProduto: function (bd, d, ctx) {
-      var p = com(dadosProduto(d), { id: idNovo(bd, 'Produtos', d.id), qtd: inteiro(d.qtd, 0, 'Quantidade'), ativo: 'SIM', versao: 1, criado: ctx.hoje, alterado: '' });
+      var p = com(dadosProduto(d), { id: idNovo(bd, 'Produtos', d.id), qtd: inteiro(d.qtd, 0, 'Quantidade'), ativo: 'SIM', versao: 1, criado: ctx.hoje, alterado: '', criadoPor: ctx.usuario, alteradoPor: '' });
       bd.inserir('Produtos', p);
       if (p.qtd) mover(bd, ctx, 1, 'ENTRADA', p, p.qtd, p.preco, d);
       return 'Produto novo: ' + p.descricao + ', quantidade ' + p.qtd;
@@ -99,7 +99,7 @@ var Regras = (function () {
     editarProduto: function (bd, d, ctx) {
       var a = achar(bd, 'Produtos', d.id, 'Produto'), n = dadosProduto(d);
       conferirVersao(a, d.versao, ctx);
-      bd.mudar('Produtos', com(a, com(n, { versao: a.versao + 1, alterado: ctx.hoje })));
+      bd.mudar('Produtos', com(a, com(n, { versao: a.versao + 1, alterado: ctx.hoje, alteradoPor: ctx.usuario })));
       return 'Cadastro corrigido: ' + a.descricao + ' ' + real(a.preco) + ' → ' + n.descricao + ' ' + real(n.preco);
     },
     // Usa a diferença entre o contado e o que a tela mostrava: não apaga vendas feitas em outro aparelho
@@ -107,19 +107,19 @@ var Regras = (function () {
       var a = achar(bd, 'Produtos', d.id, 'Produto');
       var dif = inteiro(d.contado, 0, 'Quantidade') - inteiro(d.visto, 0, 'Quantidade');
       if (a.qtd + dif < 0) throw falha('A contagem não bate com o estoque atual de ' + a.descricao + '. Conte de novo.');
-      bd.mudar('Produtos', com(a, { qtd: a.qtd + dif, alterado: ctx.hoje }));
+      bd.mudar('Produtos', com(a, { qtd: a.qtd + dif, alterado: ctx.hoje, alteradoPor: ctx.usuario }));
       mover(bd, ctx, 1, 'CONTAGEM', a, dif, a.preco);
       return 'Contagem de ' + a.descricao + ': ' + d.visto + ' → ' + d.contado;
     },
     entrada: function (bd, d, ctx) {
       var a = achar(bd, 'Produtos', d.id, 'Produto'), q = inteiro(d.qtd, 1, 'Quantidade');
-      bd.mudar('Produtos', com(a, { qtd: a.qtd + q, ativo: 'SIM', alterado: ctx.hoje }));
+      bd.mudar('Produtos', com(a, { qtd: a.qtd + q, ativo: 'SIM', alterado: ctx.hoje, alteradoPor: ctx.usuario }));
       mover(bd, ctx, 1, 'ENTRADA', a, q, a.preco, d);
       return 'Chegou ' + q + 'x ' + a.descricao + (texto(d.nota) ? ', nota ' + texto(d.nota) : '');
     },
     ativarProduto: function (bd, d, ctx) {
       var a = achar(bd, 'Produtos', d.id, 'Produto');
-      bd.mudar('Produtos', com(a, { ativo: d.ativo ? 'SIM' : 'NÃO', alterado: ctx.hoje }));
+      bd.mudar('Produtos', com(a, { ativo: d.ativo ? 'SIM' : 'NÃO', alterado: ctx.hoje, alteradoPor: ctx.usuario }));
       return 'Produto ' + (d.ativo ? 'reativado: ' : 'desativado: ') + a.descricao;
     },
     novoCliente: function (bd, d) {
@@ -167,7 +167,7 @@ var Regras = (function () {
       if (cli) criarParcelas(bd, id, cli.id, d.parcelas);
       linhas.forEach(function (l, n) {
         var a = bd.achar('Produtos', l.p.id);
-        bd.mudar('Produtos', com(a, { qtd: a.qtd - l.qtd, alterado: ctx.hoje }));
+        bd.mudar('Produtos', com(a, { qtd: a.qtd - l.qtd, alterado: ctx.hoje, alteradoPor: ctx.usuario }));
         mover(bd, ctx, n + 1, 'VENDA', a, -l.qtd, l.preco);
       });
       return 'Venda ' + real(total) + (cli ? ' a prazo para ' + cli.nome : ' à vista') + ': ' + descricao;
@@ -218,7 +218,7 @@ var Regras = (function () {
       ps.forEach(function (p) { bd.mudar('Parcelas', com(p, { cancelada: 'SIM' })); });
       JSON.parse(v.itens).forEach(function (i, n) {
         var a = bd.achar('Produtos', i.id);
-        bd.mudar('Produtos', com(a, { qtd: a.qtd + i.qtd, alterado: ctx.hoje }));
+        bd.mudar('Produtos', com(a, { qtd: a.qtd + i.qtd, alterado: ctx.hoje, alteradoPor: ctx.usuario }));
         mover(bd, ctx, n + 1, 'VENDA CANCELADA', a, i.qtd, i.preco);
       });
       bd.mudar('Vendas', com(v, { cancelada: 'SIM' }));

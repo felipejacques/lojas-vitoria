@@ -408,13 +408,13 @@ T.cliente = function (id) {
       return '<div class="item"><div><b' + (at ? ' class="atraso"' : '') + '>Vence ' + data(p.vencimento) + (at ? ' (atrasada)' : '') + '</b><div class="sub">Parcela ' + esc(p.numero) + ' · ' + esc(v ? v.descricao : '') + (p.pago > 0 ? '<br>Já pagou ' + real(p.pago) + ' desta parcela' : '') + '</div></div><div class="dir"><b>' + real(R.resta(p)) + '</b></div></div>';
     }).join('') || vazio('Nenhuma parcela em aberto.')) + '</div>' +
     '<h2>Pagamentos feitos</h2><div class="lista">' + (pg.map(function (p) {
-      return '<div class="item"><div>' + data(p.data) + '<div class="sub">' + (p.estornado ? 'Desfeito' : '<button class="leve esq"' + ac('desfazer', p.id, id) + '>Desfazer</button>') + '</div></div><div class="dir ' + (p.estornado ? 'sub' : 'pago') + '">' + (p.estornado ? '<s>' + real(p.valor) + '</s>' : real(p.valor)) + '</div></div>';
+      return '<div class="item"><div>' + data(p.data) + '<div class="sub">' + (p.usuario ? 'Lançado' + quem(p.usuario) + '<br>' : '') + (p.estornado ? 'Desfeito' : '<button class="leve esq"' + ac('desfazer', p.id, id) + '>Desfazer</button>') + '</div></div><div class="dir ' + (p.estornado ? 'sub' : 'pago') + '">' + (p.estornado ? '<s>' + real(p.valor) + '</s>' : real(p.valor)) + '</div></div>';
     }).join('') || vazio('Nenhum pagamento ainda.')) + '</div>' +
     '<h2>Compras</h2><div class="lista">' + (vs.map(function (v) { return linhaVenda(v, id); }).join('') || vazio('Nenhuma compra ainda.')) + '</div>' +
     '<div class="linha"><button' + ac('ir', 'fichaCliente', id) + '>Corrigir cadastro</button><button' + ac('ir', 'divida', id) + '>Lançar dívida antiga</button><button' + ac('ativarCliente', id, c.ativo !== 'SIM') + '>' + (c.ativo === 'SIM' ? 'Desativar' : 'Reativar') + '</button></div>';
 };
 function linhaVenda(v, id) {
-  return '<div class="item"><div>' + esc(v.descricao) + '<div class="sub">' + data(v.data) + (id && v.entrada > 0 ? ' · entrada ' + real(v.entrada) : '') + '<br>' + (v.cancelada ? 'Cancelada' : '<button class="leve esq"' + ac('cancelar', v.id, id || '') + '>Cancelar</button>') + '</div></div><div class="dir">' + (v.cancelada ? '<s>' + real(v.total) + '</s>' : real(v.total)) + '</div></div>';
+  return '<div class="item"><div>' + esc(v.descricao) + '<div class="sub">' + data(v.data) + (id && v.entrada > 0 ? ' · entrada ' + real(v.entrada) : '') + (v.usuario ? '<br>Lançado' + quem(v.usuario) : '') + '<br>' + (v.cancelada ? 'Cancelada' : '<button class="leve esq"' + ac('cancelar', v.id, id || '') + '>Cancelar</button>') + '</div></div><div class="dir">' + (v.cancelada ? '<s>' + real(v.total) + '</s>' : real(v.total)) + '</div></div>';
 }
 F.receber = function (id) {
   var v = valor($('vp').value), c = bd.achar('Clientes', id), deve = resumo(c).deve;
@@ -498,8 +498,10 @@ F.salvarDivida = function () {
 };
 
 /* ---- vender ---- */
-function ultima(p) { return p.alterado ? 'Alterado em ' + data(p.alterado) : p.criado ? 'Criado em ' + data(p.criado) : ''; }
-function datas(p) { return p.criado ? 'Criado em ' + data(p.criado) + (p.alterado ? ' · Alterado em ' + data(p.alterado) : '') : ''; }
+/** Login de quem lançou. Nas listas vai só a parte antes do @, para caber no celular. */
+function quem(u, inteiro) { return u ? ' por ' + esc(inteiro ? u : u.split('@')[0]) : ''; }
+function ultima(p) { return p.alterado ? 'Alterado em ' + data(p.alterado) + quem(p.alteradoPor) : p.criado ? 'Criado em ' + data(p.criado) + quem(p.criadoPor) : ''; }
+function datas(p) { return p.criado ? 'Criado em ' + data(p.criado) + quem(p.criadoPor, true) + (p.alterado ? '<br>Alterado em ' + data(p.alterado) + quem(p.alteradoPor, true) : '') : ''; }
 function linhaProduto(p, f, direita) {
   return '<button class="item"' + f + '><div>' + esc(p.descricao) + '<div class="sub">' + (p.codigo ? 'Cód. ' + esc(p.codigo) + ' · ' : '') + (direita === 'preco' ? 'Tem ' + p.qtd : real(p.preco) + (ultima(p) ? '<br>' + ultima(p) : '')) + '</div></div>' +
     (direita === 'preco' ? '<div class="dir"><b>' + real(p.preco) + '</b></div>' : '<div class="dir qtd' + (p.qtd ? '' : ' atraso') + '">' + (p.qtd || 'Acabou') + '</div>') + '</button>';
@@ -765,7 +767,7 @@ T.produto = function (id) {
   if (!p) return '<h1>Produto não encontrado</h1>';
   var m = bd.lista('Movimentos').filter(function (x) { return x.produtoId === id && x.tipo === 'ENTRADA'; }).slice(-5).reverse();
   return '<h1>' + esc(p.descricao) + '</h1><p class="sub">' + datas(p) + '</p><div class="quadro"><div>Tem no estoque</div><div class="grande">' + p.qtd + '</div>' + camposNota() + '<label for="ch">Chegou mercadoria? Quantas?</label><input id="ch" inputmode="numeric"><div class="linha"><button class="p"' + ac('entrada', id, 'ch', '') + '>Somar ao estoque</button></div></div>' +
-    (m.length ? '<h2>Últimas entradas</h2><div class="lista">' + m.map(function (x) { return '<div class="item"><div>' + data(x.data) + '<div class="sub">' + esc([x.nota && 'Nota ' + x.nota, x.fornecedor].filter(Boolean).join(' · ') || 'Sem nota') + '</div></div><div class="dir qtd">+' + x.qtd + '</div></div>'; }).join('') + '</div>' : '') +
+    (m.length ? '<h2>Últimas entradas</h2><div class="lista">' + m.map(function (x) { return '<div class="item"><div>' + data(x.data) + '<div class="sub">' + esc([x.nota && 'Nota ' + x.nota, x.fornecedor].filter(Boolean).join(' · ') || 'Sem nota') + (x.usuario ? '<br>Lançado' + quem(x.usuario) : '') + '</div></div><div class="dir qtd">+' + x.qtd + '</div></div>'; }).join('') + '</div>' : '') +
     '<h2>Contou e está diferente?</h2><label for="pq">Quantas tem de verdade?</label><input id="pq" inputmode="numeric"><div class="linha"><button' + ac('contar', id, p.qtd) + '>Corrigir quantidade</button></div>' +
     '<h2>Corrigir o cadastro</h2>' + camposProduto(p) + '<div class="linha"><button' + ac('editarProduto', id, p.versao) + '>Salvar cadastro</button><button' + ac('ativarProduto', id, p.ativo !== 'SIM') + '>' + (p.ativo === 'SIM' ? 'Desativar produto' : 'Reativar produto') + '</button></div>';
 };
