@@ -675,7 +675,7 @@ F.folha = function () {
   var g = (todos ? R.SETORES : [setor]).map(function (s) { return { nome: s, itens: l.filter(function (p) { return p.setor === s; }).map(function (p) { return { codigo: p.codigo, descricao: p.descricao, preco: real(p.preco), qtd: p.qtd }; }) }; }).filter(function (x) { return x.itens.length; });
   if (!g.length) return avisoErro('Não há itens ativos com peças neste setor.');
   var nome = 'Estoque ' + (todos ? '' : setor + ' ') + data(hoje()).replace(/\//g, '-') + '.pdf';
-  var a = new File([Folha.pdf({ titulo: 'Lojas Vitória - Controle de estoque', data: data(hoje()), grupos: g })], nome, { type: 'application/pdf' });
+  var a = new File([Folha.pdf({ titulo: 'Controle de estoque', data: data(hoje()), grupos: g })], nome, { type: 'application/pdf' });
   function baixar() {
     var u = URL.createObjectURL(a), k = document.createElement('a');
     k.href = u; k.download = nome; document.body.appendChild(k); k.click(); k.remove();
