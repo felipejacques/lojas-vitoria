@@ -65,3 +65,13 @@ a.botao:focus-visible{outline:4px solid #1a6fd6;outline-offset:2px}
 .conta{display:flex;gap:10px;max-width:320px}
 .conta input{text-align:center;font-size:26px;font-weight:700;min-width:0}
 .conta button{min-width:64px;font-size:28px;padding:0}
+main{padding-bottom:110px}
+.topo0{margin-top:0}
+.edita h2{margin-top:16px}
+#btMais{position:fixed;bottom:20px;right:max(16px,calc(50% - 540px));width:68px;height:68px;padding:0 0 4px;border-radius:50%;font-size:40px;line-height:1;box-shadow:0 3px 10px rgba(0,0,0,.4);z-index:2}
+#opcoes{position:fixed;margin:0;padding:8px;width:auto;max-width:min(340px,calc(100vw - 16px));border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#opcoes::backdrop{background:rgba(0,0,0,.12)}
+#opcoes p{padding:8px 12px;font-size:17px;color:var(--cinza)}
+#opcoes button{display:block;width:100%;text-align:left;border-color:transparent;min-height:50px;padding:8px 12px}
+.novo{animation:novo 2.5s ease-out}
+@keyframes novo{0%,40%{background:#fff3c4}100%{background:#fff}}

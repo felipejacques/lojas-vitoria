@@ -114,7 +114,8 @@ function direto(acao, corpo, depois, quieto) {
 /* ================= ajudantes de tela ================= */
 document.body.insertAdjacentHTML('afterbegin',
   '<header><div class="topo"><button id="btVoltar" data-f="voltar" hidden><span aria-hidden="true">‹</span> Voltar</button><img src="' + (window.CONFIG.PASTA || '') + 'logo.svg" alt="Lojas Vitória"><div class="acoes" id="acoes" hidden><button id="btInicio" data-f="ir" data-a="[&quot;inicio&quot;]">Início</button><button data-f="ir" data-a="[&quot;menu&quot;]">Menu</button></div></div><div id="situacao" role="status"></div></header>' +
-  '<main id="tela"></main><div id="aviso" role="status" hidden></div><div id="espera" hidden></div><dialog id="caixa"></dialog>');
+  '<main id="tela"></main><div id="aviso" role="status" hidden></div><div id="espera" hidden></div><dialog id="caixa"></dialog><dialog id="opcoes" aria-label="O que fazer com este produto"></dialog>' +
+  '<button id="btMais" class="p" data-f="ir" data-a="[&quot;produtoNovo&quot;,&quot;&quot;]" aria-label="Produto novo" title="Produto novo" hidden>+</button>');
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 /** ac('ir','cliente',id): liga o botão a uma função de F, sem código dentro do HTML. */
@@ -122,6 +123,7 @@ function ac(f) { return ' data-f="' + f + '" data-a="' + esc(JSON.stringify(Arra
 var F = {};
 document.addEventListener('click', function (e) {
   var b = e.target.closest('[data-f]');
+  if ($('opcoes').open && (b || e.target === $('opcoes'))) $('opcoes').close();
   if (b) F[b.dataset.f].apply(b, JSON.parse(b.dataset.a || '[]'));
 });
 function campo(v) { return Number(v).toFixed(2).replace('.', ','); }
@@ -229,6 +231,7 @@ function desenhar(voltando) {
   redesenhar = null;
   $('acoes').hidden = false; $('btInicio').hidden = p.nome === 'inicio'; $('btVoltar').hidden = pos === 0;
   document.body.classList.toggle('dentro', pos > 0);
+  $('btMais').hidden = p.nome !== 'estoque'; if ($('opcoes').open) $('opcoes').close();
   t._h = t.innerHTML = T[p.nome](p.x);
   if (T[p.nome + '_']) T[p.nome + '_'](p.x);
   if (voltando && p.campos) Object.keys(p.campos).forEach(function (id) {
@@ -247,7 +250,7 @@ window.addEventListener('popstate', function (e) {
   var s = e.state, n = s && s.abertura === abertura ? s.n : -1;
   if (n === pos) return;
   // Aviso ou espera na tela: o Voltar fecha o aviso e fica na mesma tela
-  if ($('caixa').open || !$('espera').hidden) { if ($('caixa').open) fechar(); if (n >= 0) history.go(pos - n); else history.pushState(marca(pos), ''); return; }
+  if ($('caixa').open || $('opcoes').open || !$('espera').hidden) { fechar(); if ($('opcoes').open) $('opcoes').close(); if (n >= 0) history.go(pos - n); else history.pushState(marca(pos), ''); return; }
   if (n < 0) { lembrar(); caminho = [{ nome: 'inicio' }]; pos = 0; history.replaceState(marca(0), ''); return desenhar(true); }
   if (!caminho[n]) return history.back();
   lembrar(); var volta = n < pos; pos = n; desenhar(volta);
@@ -266,7 +269,7 @@ document.addEventListener('pointerdown', function () { dedo = true; }, true);
 
 /* ---- entrar ---- */
 function telaEntrar(msg) {
-  redesenhar = null; caminho = []; pos = 0; $('acoes').hidden = $('btVoltar').hidden = true; document.body.classList.remove('dentro'); pintar();
+  redesenhar = null; caminho = []; pos = 0; $('acoes').hidden = $('btVoltar').hidden = $('btMais').hidden = true; if ($('opcoes').open) $('opcoes').close(); document.body.classList.remove('dentro'); pintar();
   if (!window.CONFIG.SERVIDOR || !window.CONFIG.CLIENT_ID) { $('tela').innerHTML = '<div class="entrar"><h1>Falta configurar</h1><p>Preencha o arquivo config.js. O passo a passo está no LEIA-ME.</p></div>'; return; }
   $('tela').innerHTML = '<div class="entrar"><h1>Entrar</h1><p>' + esc(msg || 'Use a sua conta Google.') + '</p><div class="g" id="google"></div><p class="sub" id="dica"></p></div>';
   function botao() {
@@ -478,8 +481,10 @@ F.salvarDivida = function () {
 };
 
 /* ---- vender ---- */
+function ultima(p) { return p.alterado ? 'Alterado em ' + data(p.alterado) : p.criado ? 'Criado em ' + data(p.criado) : ''; }
+function datas(p) { return p.criado ? 'Criado em ' + data(p.criado) + (p.alterado ? ' · Alterado em ' + data(p.alterado) : '') : ''; }
 function linhaProduto(p, f, direita) {
-  return '<button class="item"' + f + '><div>' + esc(p.descricao) + '<div class="sub">' + (p.codigo ? 'Cód. ' + esc(p.codigo) + ' · ' : '') + (direita === 'preco' ? 'Tem ' + p.qtd : real(p.preco)) + '</div></div>' +
+  return '<button class="item"' + f + '><div>' + esc(p.descricao) + '<div class="sub">' + (p.codigo ? 'Cód. ' + esc(p.codigo) + ' · ' : '') + (direita === 'preco' ? 'Tem ' + p.qtd : real(p.preco) + (ultima(p) ? '<br>' + ultima(p) : '')) + '</div></div>' +
     (direita === 'preco' ? '<div class="dir"><b>' + real(p.preco) + '</b></div>' : '<div class="dir qtd' + (p.qtd ? '' : ' atraso') + '">' + (p.qtd || 'Acabou') + '</div>') + '</button>';
 }
 function porTexto(p) { return p.codigo + ' ' + p.descricao; }
@@ -548,7 +553,7 @@ T.vendasHoje = function () {
 
 /* ---- estoque ---- */
 T.estoque = function () {
-  return '<h1>Estoque</h1><button class="p margem"' + ac('ir', 'chegou') + '>Chegou mercadoria</button><input id="q" placeholder="Escreva o nome ou o código" aria-label="Procurar produto"><div class="abas">' + ['TODOS'].concat(R.SETORES, 'DESATIVADOS').map(function (s) { return '<button data-s="' + s + '">' + s.charAt(0) + s.slice(1).toLowerCase() + '</button>'; }).join('') + '</div><p id="r"></p><div class="lista" id="l"></div>';
+  return '<h1>Estoque</h1><div class="linha margem topo0"><button class="p"' + ac('ir', 'chegou') + '>Chegou mercadoria</button><button' + ac('folha') + '>Folha para anotar (PDF)</button></div><input id="q" placeholder="Escreva o nome ou o código" aria-label="Procurar produto"><div class="abas">' + ['TODOS'].concat(R.SETORES, 'DESATIVADOS').map(function (s) { return '<button data-s="' + s + '">' + s.charAt(0) + s.slice(1).toLowerCase() + '</button>'; }).join('') + '</div><p id="r"></p><div class="lista" id="l"></div>';
 };
 T.estoque_ = function () {
   aberto = null;
@@ -573,40 +578,119 @@ function tirarEdicao() {
   var e = $('edita'), b = $('i-' + aberto.id);
   if (e) e.remove();
   if (b) b.setAttribute('aria-expanded', 'false');
-  aberto = null;
+  aberto = null; $('btMais').hidden = false;
 }
 function escrito() { return ['pc', 'pd', 'ps', 'pp', 'pq'].map(function (i) { return $(i).value.trim(); }).join('|'); }
 function semPerder(f) {
   if (!aberto || escrito() === aberto.antes) return f();
-  confirmar('Sair sem salvar?', 'Você mudou ' + bd.achar('Produtos', aberto.id).descricao + ' e ainda não salvou.', 'Sair sem salvar', f);
+  confirmar('Sair sem salvar?', aberto.novo ? 'O produto novo ainda não foi salvo.' : 'Você mudou ' + bd.achar('Produtos', aberto.id).descricao + ' e ainda não salvou.', 'Sair sem salvar', f);
 }
-F.editarAqui = function (id) {
+F.editarAqui = function (id) { abrirAqui(id, false); };
+/** Produto novo com os dados do outro. O código fica vazio, porque cada produto tem o seu. */
+F.duplicar = function (id) { abrirAqui(id, true); };
+function abrirAqui(id, novo) {
   semPerder(function () {
-    var mesmo = aberto && aberto.id === id;
+    var mesmo = aberto && aberto.id === id && aberto.novo === novo;
     tirarEdicao(); desenharEstoque();
     if (mesmo) return;
     var p = bd.achar('Produtos', id), b = $('i-' + id);
     if (!p || !b) return;
     b.setAttribute('aria-expanded', 'true');
-    b.insertAdjacentHTML('afterend', '<div class="edita" id="edita"><label for="pq">Quantas tem</label><div class="conta"><button' + ac('mais', -1) + ' aria-label="Tirar uma">−</button><input id="pq" inputmode="numeric" value="' + p.qtd + '"><button' + ac('mais', 1) + ' aria-label="Pôr mais uma">+</button></div>' +
-      campoPreco(p) + camposProduto(p, true) + '<div class="linha"><button class="p"' + ac('salvarAqui') + '>Salvar</button><button' + ac('editarAqui', id) + '>Fechar</button><button class="leve"' + ac('ir', 'produto', id) + '>Entrada com nota ou desativar</button></div></div>');
-    aberto = { id: id, qtd: p.qtd, versao: p.versao }; aberto.antes = escrito();
+    b.insertAdjacentHTML('afterend', '<div class="edita" id="edita">' + (novo ? '<h2>Produto novo</h2><p>Copiado de ' + esc(p.descricao) + (p.codigo ? ', cód. ' + esc(p.codigo) : '') + '. Mude o que for diferente.</p>' : '<p class="sub">' + datas(p) + '</p>') + '<label for="pq">Quantas tem</label><div class="conta"><button' + ac('mais', -1) + ' aria-label="Tirar uma">−</button><input id="pq" inputmode="numeric" value="' + (novo ? 1 : p.qtd) + '"><button' + ac('mais', 1) + ' aria-label="Pôr mais uma">+</button></div>' +
+      (novo ? camposProduto({ codigo: '', descricao: p.descricao, setor: p.setor }, true) + campoPreco(p) : campoPreco(p) + camposProduto(p, true)) + '<div class="linha"><button class="p"' + ac('salvarAqui') + '>' + (novo ? 'Salvar produto novo' : 'Salvar') + '</button>' +
+      (novo ? '<button' + ac('duplicar', id) + '>Fechar</button>' : '<button' + ac('editarAqui', id) + '>Fechar</button><button' + ac('duplicar', id) + '>Duplicar</button><button class="leve"' + ac('ir', 'produto', id) + '>Entrada com nota ou desativar</button>') + '</div></div>');
+    aberto = { id: id, novo: novo, qtd: p.qtd, versao: p.versao }; aberto.antes = escrito(); $('btMais').hidden = true;
     // Se não couber, sobe até o nome do produto encostar no cabeçalho
     if ($('edita').getBoundingClientRect().bottom > window.innerHeight) window.scrollBy(0, b.getBoundingClientRect().top - document.querySelector('header').offsetHeight - 4);
   });
+}
+/** Leva a lista até o produto e pisca nele. */
+function mostrar(id) {
+  var p = bd.achar('Produtos', id);
+  if (setor !== 'TODOS' && setor !== p.setor) setor = 'TODOS';
+  if (!busca([p], $('q').value, porTexto).length) $('q').value = '';
+  desenharEstoque();
+  var b = $('i-' + id);
+  if (b) { b.scrollIntoView({ block: 'center' }); b.classList.add('novo'); }
+}
+/** Item que ficou com zero: a pessoa escolhe se ele continua na lista. f recebe true para desativar. */
+var aoZerar;
+function perguntarZero(p, f) {
+  aoZerar = f;
+  caixa('<h1>Ficou com zero</h1><p>' + esc(p.descricao) + '</p><p>O que fazer com ele?</p><div class="linha"><button class="p"' + ac('zerou', false) + '>Deixar no estoque com zero</button><button' + ac('zerou', true) + '>Desativar o item</button><button class="leve"' + ac('fechar') + '>Voltar</button></div>');
+}
+F.zerou = function (desativar) { fechar(); aoZerar(desativar); };
+function contarProduto(id, visto, q, desativar, fim) {
+  fazer('contarEstoque', { id: id, contado: q, visto: visto }, function () { if (desativar) fazer('ativarProduto', { id: id, ativo: false }, fim); else fim(); });
+}
+F.acabou = function (id) {
+  semPerder(function () {
+    var p = bd.achar('Produtos', id);
+    perguntarZero(p, function (des) { contarProduto(id, p.qtd, 0, des, function () { desenharEstoque(); aviso(des ? 'Item desativado, com zero.' : 'Ficou no estoque com zero.'); }); });
+  });
+};
+F.venderEste = function (id) {
+  semPerder(function () {
+    if (!venda) venda = { itens: [], aPrazo: false };
+    if (venda.itens.some(function (i) { return i.id === id; })) ir('vender'); else F.porItem(id);
+  });
+};
+F.verProduto = function (id) { semPerder(function () { ir('produto', id); }); };
+/* Botão direito do mouse, ou segurar o dedo no Android. No iPhone, as mesmas opções estão ao tocar no produto. */
+document.addEventListener('contextmenu', function (e) {
+  if ($('opcoes').open) { e.preventDefault(); if (e.target === $('opcoes')) $('opcoes').close(); return; }
+  var b = e.target.closest('#l [id^="i-"]');
+  if (!b || $('caixa').open) return;
+  e.preventDefault();
+  var id = b.id.slice(2), p = bd.achar('Produtos', id), m = $('opcoes'), r = b.getBoundingClientRect(), ativo = p.ativo === 'SIM';
+  function op(t, f) { return '<button' + f + '>' + t + '</button>'; }
+  m.innerHTML = '<p>' + esc(p.descricao) + '</p>' + op('Corrigir', ac('editarAqui', id)) + op('Duplicar', ac('duplicar', id)) + op('Chegou mais deste', ac('verProduto', id)) +
+    (ativo && p.qtd > 0 && p.setor !== 'USO DA LOJA' ? op('Vender este', ac('venderEste', id)) : '') + (ativo && p.qtd > 0 ? op('Acabou (colocar zero)', ac('acabou', id)) : '') +
+    op(ativo ? 'Desativar' : 'Reativar', ac('ativarProduto', id, !ativo));
+  m.showModal();
+  var x = e.clientX || r.left + 20, y = e.clientY || r.bottom;
+  m.style.left = Math.max(8, Math.min(x, document.documentElement.clientWidth - m.offsetWidth - 8)) + 'px';
+  m.style.top = Math.max(8, Math.min(y, window.innerHeight - m.offsetHeight - 8)) + 'px';
+});
+/* Folha para anotar à mão: só itens ativos, com uma linha por peça. Usa o setor escolhido na tela. */
+F.folha = function () {
+  var l = bd.lista('Produtos').filter(function (p) { return p.ativo === 'SIM' && p.qtd > 0; }).sort(nomeOrdem), todos = setor === 'TODOS' || setor === 'DESATIVADOS';
+  var g = (todos ? R.SETORES : [setor]).map(function (s) { return { nome: s, itens: l.filter(function (p) { return p.setor === s; }).map(function (p) { return { codigo: p.codigo, descricao: p.descricao, preco: real(p.preco), qtd: p.qtd }; }) }; }).filter(function (x) { return x.itens.length; });
+  if (!g.length) return avisoErro('Não há itens ativos com peças neste setor.');
+  var nome = 'Estoque ' + (todos ? '' : setor + ' ') + data(hoje()).replace(/\//g, '-') + '.pdf';
+  var a = new File([Folha.pdf({ titulo: 'Lojas Vitória - Controle de estoque', data: data(hoje()), grupos: g })], nome, { type: 'application/pdf' });
+  function baixar() {
+    var u = URL.createObjectURL(a), k = document.createElement('a');
+    k.href = u; k.download = nome; document.body.appendChild(k); k.click(); k.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+    aviso('PDF baixado: ' + nome);
+  }
+  // No celular abre as opções do aparelho: imprimir, salvar ou mandar no WhatsApp
+  if (matchMedia('(pointer:coarse)').matches && navigator.canShare && navigator.canShare({ files: [a] }))
+    navigator.share({ files: [a], title: nome }).catch(function (e) { if (e.name !== 'AbortError') baixar(); });
+  else baixar();
 };
 F.mais = function (n) { var q = quantos($('pq').value); $('pq').value = Math.max(0, (q >= 0 ? q : 0) + n); };
 F.salvarAqui = function () {
   var a = aberto, d = { id: a.id, versao: a.versao }, e = lerProduto(d), q = quantos($('pq').value), p = bd.achar('Produtos', a.id);
   if (e) return avisoErro(e);
   if (!(q >= 0)) return avisoErro('Escreva quantas peças tem.');
+  if (a.novo) {
+    d = { id: novoId(), qtd: q, nota: '', fornecedor: '', setor: d.setor, descricao: d.descricao, codigo: d.codigo, preco: d.preco };
+    var criar = function () { fazer('novoProduto', d, function () { tirarEdicao(); mostrar(d.id); aviso('Produto novo cadastrado.'); }); };
+    if (R.texto(d.descricao).toUpperCase() === p.descricao && !R.texto(d.codigo)) return confirmar('Nome igual ao original', 'Você não mudou o nome nem escreveu o código. Salvar assim mesmo?', 'Sim, salvar', criar);
+    return criar();
+  }
   var mudou = R.texto(d.codigo) !== p.codigo || R.texto(d.descricao).toUpperCase() !== p.descricao || d.setor !== p.setor || cent(d.preco) !== cent(p.preco);
   function fim() {
     tirarEdicao(); desenharEstoque();
     aviso(!mudou && q === a.qtd ? 'Nada mudou.' : 'Salvo.' + (q !== a.qtd ? ' Quantidade de ' + a.qtd + ' para ' + q + '.' : ''));
   }
-  function contar() { if (q === a.qtd) fim(); else fazer('contarEstoque', { id: a.id, contado: q, visto: a.qtd }, fim); }
-  if (mudou) fazer('editarProduto', d, contar); else contar();
+  function salvar(desativar) {
+    function contar() { if (q === a.qtd) fim(); else contarProduto(a.id, a.qtd, q, desativar, fim); }
+    if (mudou) fazer('editarProduto', d, contar); else contar();
+  }
+  if (q === 0 && a.qtd > 0 && p.ativo === 'SIM') perguntarZero(p, salvar); else salvar(false);
 };
 function camposNota() {
   return '<div class="dupla"><div><label for="nn">Número da nota (se tiver)</label><input id="nn" inputmode="numeric" value="' + esc(nota.nota) + '"></div><div><label for="nf">Fornecedor (se quiser)</label><input id="nf" value="' + esc(nota.fornecedor) + '"></div></div>';
@@ -648,19 +732,22 @@ function lerProduto(d) {
 }
 T.produtoNovo = function (codigo) {
   return '<h1>Produto novo</h1>' + camposProduto({ codigo: codigo, descricao: '', setor: '' }) + '<label for="pq">Quantas chegaram?</label><input id="pq" inputmode="numeric">' + camposNota() +
-    '<div class="linha"><button class="p"' + ac('salvarNovo') + '>Salvar</button><button' + ac('ir', 'chegou') + '>Voltar</button></div>';
+    '<div class="linha"><button class="p"' + ac('salvarNovo') + '>Salvar</button><button' + ac('voltar') + '>Voltar</button></div>';
 };
 F.salvarNovo = function () {
   var d = lerNota({ id: novoId(), qtd: quantos($('pq').value) }), e = lerProduto(d);
   if (e) return avisoErro(e);
   if (!(d.qtd >= 0)) return avisoErro('Escreva quantas peças chegaram.');
-  fazer('novoProduto', d, function () { ir('chegou'); aviso('Produto cadastrado.'); });
+  fazer('novoProduto', d, function () {
+    if (caminho.some(function (p, i) { return p && i < pos && p.nome === 'chegou'; })) ir('chegou'); else { ir('estoque'); mostrar(d.id); }
+    aviso('Produto cadastrado.');
+  });
 };
 T.produto = function (id) {
   var p = bd.achar('Produtos', id);
   if (!p) return '<h1>Produto não encontrado</h1>';
   var m = bd.lista('Movimentos').filter(function (x) { return x.produtoId === id && x.tipo === 'ENTRADA'; }).slice(-5).reverse();
-  return '<h1>' + esc(p.descricao) + '</h1><div class="quadro"><div>Tem no estoque</div><div class="grande">' + p.qtd + '</div>' + camposNota() + '<label for="ch">Chegou mercadoria? Quantas?</label><input id="ch" inputmode="numeric"><div class="linha"><button class="p"' + ac('entrada', id, 'ch', '') + '>Somar ao estoque</button></div></div>' +
+  return '<h1>' + esc(p.descricao) + '</h1><p class="sub">' + datas(p) + '</p><div class="quadro"><div>Tem no estoque</div><div class="grande">' + p.qtd + '</div>' + camposNota() + '<label for="ch">Chegou mercadoria? Quantas?</label><input id="ch" inputmode="numeric"><div class="linha"><button class="p"' + ac('entrada', id, 'ch', '') + '>Somar ao estoque</button></div></div>' +
     (m.length ? '<h2>Últimas entradas</h2><div class="lista">' + m.map(function (x) { return '<div class="item"><div>' + data(x.data) + '<div class="sub">' + esc([x.nota && 'Nota ' + x.nota, x.fornecedor].filter(Boolean).join(' · ') || 'Sem nota') + '</div></div><div class="dir qtd">+' + x.qtd + '</div></div>'; }).join('') + '</div>' : '') +
     '<h2>Contou e está diferente?</h2><label for="pq">Quantas tem de verdade?</label><input id="pq" inputmode="numeric"><div class="linha"><button' + ac('contar', id, p.qtd) + '>Corrigir quantidade</button></div>' +
     '<h2>Corrigir o cadastro</h2>' + camposProduto(p) + '<div class="linha"><button' + ac('editarProduto', id, p.versao) + '>Salvar cadastro</button><button' + ac('ativarProduto', id, p.ativo !== 'SIM') + '>' + (p.ativo === 'SIM' ? 'Desativar produto' : 'Reativar produto') + '</button></div>';
@@ -669,6 +756,7 @@ F.contar = function (id, visto) {
   var q = quantos($('pq').value);
   if (!(q >= 0)) return avisoErro('Escreva quantas peças tem de verdade.');
   if (q === visto) return aviso('A quantidade já é essa.');
+  if (q === 0 && bd.achar('Produtos', id).ativo === 'SIM') return perguntarZero(bd.achar('Produtos', id), function (des) { contarProduto(id, visto, 0, des, function () { ir('produto', id); aviso(des ? 'Item desativado, com zero.' : 'Ficou no estoque com zero.'); }); });
   confirmar('Corrigir quantidade?', bd.achar('Produtos', id).descricao + '\nDe ' + visto + ' para ' + q, 'Sim, corrigir', function () {
     fazer('contarEstoque', { id: id, contado: q, visto: visto }, function () { ir('produto', id); aviso('Quantidade corrigida.'); });
   });
@@ -679,9 +767,9 @@ F.editarProduto = function (id, versao) {
   fazer('editarProduto', d, function () { ir('produto', id); aviso('Cadastro salvo.'); });
 };
 F.ativarProduto = function (id, ativo) {
-  function vai() { fazer('ativarProduto', { id: id, ativo: ativo }, function () { ir('produto', id); aviso(ativo ? 'Produto reativado.' : 'Produto desativado.'); }); }
-  if (ativo) return vai();
-  confirmar('Desativar produto?', 'Ele some das vendas, mas o histórico continua guardado.', 'Sim, desativar', vai);
+  function vai() { fazer('ativarProduto', { id: id, ativo: ativo }, function () { if (caminho[pos].nome === 'estoque') desenharEstoque(); else ir('produto', id); aviso(ativo ? 'Produto reativado.' : 'Produto desativado.'); }); }
+  function pergunta() { if (ativo) vai(); else confirmar('Desativar produto?', bd.achar('Produtos', id).descricao + '\nEle some das vendas, mas o histórico continua guardado.', 'Sim, desativar', vai); }
+  if (caminho[pos].nome === 'estoque') semPerder(pergunta); else pergunta();
 };
 
 /* ---- conferir ---- */

@@ -1,7 +1,7 @@
 /* Guarda o app no aparelho para abrir sem internet. Dados da loja NÃO passam por aqui. */
 importScripts('versao.js');
 var CACHE = 'lojas-vitoria-' + self.VERSAO;
-var ARQUIVOS = ['./', 'index.html', 'estilo.css', 'versao.js', 'config.js', 'regras.js', 'app.js', 'manifest.webmanifest', 'logo.svg', 'icone-180.png', 'icone-192.png', 'icone-512.png'];
+var ARQUIVOS = ['./', 'index.html', 'estilo.css', 'versao.js', 'config.js', 'regras.js', 'folha.js', 'app.js', 'manifest.webmanifest', 'logo.svg', 'icone-180.png', 'icone-192.png', 'icone-512.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {
