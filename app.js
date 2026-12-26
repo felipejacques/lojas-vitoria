@@ -414,7 +414,7 @@ T.cliente = function (id) {
     '<div class="linha"><button' + ac('ir', 'fichaCliente', id) + '>Corrigir cadastro</button><button' + ac('ir', 'divida', id) + '>Lançar dívida antiga</button><button' + ac('ativarCliente', id, c.ativo !== 'SIM') + '>' + (c.ativo === 'SIM' ? 'Desativar' : 'Reativar') + '</button></div>';
 };
 function linhaVenda(v, id) {
-  return '<div class="item"><div>' + esc(v.descricao) + '<div class="sub">' + data(v.data) + (id && v.entrada > 0 ? ' · entrada ' + real(v.entrada) : '') + (v.usuario ? '<br>Lançado' + quem(v.usuario) : '') + '<br>' + (v.cancelada ? 'Cancelada' : '<button class="leve esq"' + ac('cancelar', v.id, id || '') + '>Cancelar</button>') + '</div></div><div class="dir">' + (v.cancelada ? '<s>' + real(v.total) + '</s>' : real(v.total)) + '</div></div>';
+  return '<div class="item"><div><b>' + esc(v.descricao) + '</b><div class="sub">' + data(v.data) + (id && v.entrada > 0 ? ' · entrada ' + real(v.entrada) : '') + (v.usuario ? '<br>Lançado' + quem(v.usuario) : '') + '<br>' + (v.cancelada ? 'Cancelada' : '<button class="leve esq"' + ac('cancelar', v.id, id || '') + '>Cancelar</button>') + '</div></div><div class="dir">' + (v.cancelada ? '<s>' + real(v.total) + '</s>' : real(v.total)) + '</div></div>';
 }
 F.receber = function (id) {
   var v = valor($('vp').value), c = bd.achar('Clientes', id), deve = resumo(c).deve;
@@ -503,7 +503,7 @@ function quem(u, inteiro) { return u ? ' por ' + esc(inteiro ? u : u.split('@')[
 function ultima(p) { return p.alterado ? 'Alterado em ' + data(p.alterado) + quem(p.alteradoPor) : p.criado ? 'Criado em ' + data(p.criado) + quem(p.criadoPor) : ''; }
 function datas(p) { return p.criado ? 'Criado em ' + data(p.criado) + quem(p.criadoPor, true) + (p.alterado ? '<br>Alterado em ' + data(p.alterado) + quem(p.alteradoPor, true) : '') : ''; }
 function linhaProduto(p, f, direita) {
-  return '<button class="item"' + f + '><div>' + esc(p.descricao) + '<div class="sub">' + (p.codigo ? 'Cód. ' + esc(p.codigo) + ' · ' : '') + (direita === 'preco' ? 'Tem ' + p.qtd : real(p.preco) + (ultima(p) ? '<br>' + ultima(p) : '')) + '</div></div>' +
+  return '<button class="item"' + f + '><div><b>' + esc(p.descricao) + '</b><div class="sub">' + (p.codigo ? 'Cód. ' + esc(p.codigo) + ' · ' : '') + (direita === 'preco' ? 'Tem ' + p.qtd : real(p.preco) + (ultima(p) ? '<br>' + ultima(p) : '')) + '</div></div>' +
     (direita === 'preco' ? '<div class="dir"><b>' + real(p.preco) + '</b></div>' : '<div class="dir qtd' + (p.qtd ? '' : ' atraso') + '">' + (p.qtd || 'Acabou') + '</div>') + '</button>';
 }
 function porTexto(p) { return p.codigo + ' ' + p.descricao; }
