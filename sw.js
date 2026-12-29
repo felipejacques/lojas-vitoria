@@ -16,6 +16,7 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('message', function (e) { if (e.data === 'atualizar') self.skipWaiting(); });
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== self.location.origin) return;
+  if (/\.mp4$/.test(new URL(e.request.url).pathname)) return; // vídeos de ajuda: só com internet, para não encher o aparelho
   e.respondWith(caches.open(CACHE).then(function (c) {
     return c.match(e.request, { ignoreSearch: true }).then(function (r) { return r || fetch(e.request); });
   }));

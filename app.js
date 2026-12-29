@@ -344,7 +344,7 @@ T.inicio = function () {
     '<div class="menu"><button class="p"' + ac('novaVenda') + '>Vender<small>À vista ou a prazo</small></button>' +
     '<button class="p"' + ac('ir', 'clientes', 'receber') + '>Receber<small>Cliente veio pagar</small></button>' +
     '<button' + ac('ir', 'estoque') + '>Estoque<small>Ver, corrigir, dar entrada</small></button>' +
-    '<button' + ac('ir', 'clientes') + '>Clientes<small>Quem deve e quanto</small></button></div>' +
+    '<button' + ac('ir', 'clientes') + '>Clientes<small>Quem deve e quanto</small></button></div><button class="ajuda"' + ac('ir', 'ajuda') + '>Ajuda em vídeo</button>' +
     '<h2>Total que os clientes devem</h2><div class="grande">' + real(tudo) + '</div>' +
     '<h2>Pagamentos atrasados</h2><div class="lista">' + (at.map(linhaCliente).join('') || vazio('Nenhum cliente atrasado.')) + '</div>';
 };
@@ -355,10 +355,21 @@ T.menu = function () {
   var u = base.usuario, adm = u.perfil === 'ADMIN';
   function b(t, f) { return '<button class="item"' + f + '><b>' + t + '</b></button>'; }
   return '<h1>Menu</h1><p>' + esc(u.nome) + '<br><span class="sub">' + esc(u.email) + '</span></p>' + (novaVersao ? faixaVersao() : '') + '<div class="lista">' +
-    b('Vendas de hoje', ac('ir', 'vendasHoje')) + b('Conferir lançamentos (' + base.Conferir.length + ')', ac('ir', 'conferir')) + b('Está tudo salvo? (backup)', ac('ir', 'salvo')) +
+    b('Ajuda em vídeo', ac('ir', 'ajuda')) + b('Vendas de hoje', ac('ir', 'vendasHoje')) + b('Conferir lançamentos (' + base.Conferir.length + ')', ac('ir', 'conferir')) + b('Está tudo salvo? (backup)', ac('ir', 'salvo')) +
     (adm ? b('Usuários', ac('ir', 'usuarios')) + b('Histórico', ac('historico')) + b('Importar produtos', ac('ir', 'importar')) : '') +
     b('Sair', ac('sair')) + '</div><p class="sub">Versão ' + esc(self.VERSAO) + '</p><button' + ac('procurarVersao') + '>Procurar atualização</button>';
 };
+/* ---- ajuda em vídeo: arquivos ajuda-1.mp4 a ajuda-9.mp4, gravados com dados inventados ---- */
+var VIDEOS = ['Conhecendo o aplicativo', 'Vender à vista', 'Vender a prazo', 'Receber pagamento', 'Chegou mercadoria', 'Cadastrar produto novo', 'Mudar preço ou quantidade', 'Folha para anotar', 'Errei, e agora?'];
+T.ajuda = function () {
+  return '<h1>Ajuda em vídeo</h1><p>Toque no que você quer aprender. Cada vídeo tem cerca de 1 minuto.</p><div class="lista">' +
+    VIDEOS.map(function (v, i) { return '<button class="item"' + ac('ir', 'video', i + 1) + '><b>' + (i + 1) + '. ' + v + '</b></button>'; }).join('') + '</div>';
+};
+T.video = function (n) {
+  return '<h1>' + VIDEOS[n - 1] + '</h1><video id="vd" controls autoplay playsinline src="' + (window.CONFIG.PASTA || '') + 'ajuda-' + n + '.mp4?v=' + esc(self.VERSAO) + '"></video><p id="vf" class="atraso" hidden>Não consegui abrir o vídeo. Confira se o aparelho está com internet.</p>' +
+    '<div class="linha">' + (n < VIDEOS.length ? '<button class="p"' + ac('ir', 'video', n + 1) + '>Próximo vídeo</button>' : '') + '<button' + ac('ir', 'ajuda') + '>Ver todos</button></div>';
+};
+T.video_ = function () { $('vd').onerror = function () { $('vd').hidden = true; $('vf').hidden = false; }; };
 /* ---- sincronização e backup ---- */
 // O backup é diário: dois dias sem nenhum já é problema
 var copiando = false; // leva uns 30 segundos: a pessoa continua usando o app
